@@ -9,7 +9,7 @@ DOMAIN = "evn_power_insights"
 CONF_DEVICE_NAME = "EVN Power Insights"
 CONF_DEVICE_MODEL = "EVN Power Insights"
 CONF_DEVICE_MANUFACTURER = "EVN Power Insights"
-CONF_DEVICE_SW_VERSION = "0.1.3"
+CONF_DEVICE_SW_VERSION = "0.1.4"
 
 CONF_USERNAME = "username"
 CONF_PASSWORD = "password"
