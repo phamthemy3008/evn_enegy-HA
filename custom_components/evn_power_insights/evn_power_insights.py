@@ -540,8 +540,10 @@ class EVNAPI:
         prev_index = -2 if len(resp_json) > 1 else 0
         prevprev_index = -3 if len(resp_json) > 2 else prev_index
 
-        to_date = strip_date_range(_get_date(resp_json[latest_index]))
-        previous_date = strip_date_range(_get_date(resp_json[prev_index]))
+        # thoidiemdo is the meter-reading timestamp (start of that day = end of previous day),
+        # so the daily delta belongs to the day before the reading date.
+        to_date = strip_date_range(_get_date(resp_json[latest_index])) - timedelta(days=1)
+        previous_date = strip_date_range(_get_date(resp_json[prev_index])) - timedelta(days=1)
 
         econ_total_new = round(
             safe_float(
