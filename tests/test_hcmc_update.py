@@ -1,12 +1,9 @@
 """Tests for EVNHCMC update path, login cookie parsing and coordinator error handling."""
-from dataclasses import asdict
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from http.cookies import SimpleCookie
 from unittest.mock import AsyncMock, patch
 
 import aiohttp
-import pytest
-from multidict import CIMultiDict
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.util import dt as dt_util
@@ -17,27 +14,8 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.evn_power_insights import evn_power_insights as api_mod
 from custom_components.evn_power_insights.const import DOMAIN, DEFAULT_SCAN_INTERVAL
-from custom_components.evn_power_insights.types import VIETNAM_EVN_AREA
 
-HCMC_AREA = asdict(next(a for a in VIETNAM_EVN_AREA if a.name == "EVNHCMC"))
-CUSTOMER_ID = "PE0000000001"
-
-
-class FakeResp:
-    def __init__(self, body="", status=200, set_cookies=()):
-        self.status = status
-        self._body = body
-        self.headers = CIMultiDict()
-        self.cookies = SimpleCookie()
-        for c in set_cookies:
-            self.headers.add("Set-Cookie", c)
-            try:
-                self.cookies.load(c)
-            except Exception:
-                pass
-
-    async def text(self):
-        return self._body
+from .helpers import CUSTOMER_ID, HCMC_AREA, FakeResp
 
 
 # ---------- extract_cookie ----------
@@ -263,7 +241,7 @@ async def test_setup_retry_then_recover(recorder_mock, enable_custom_integration
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
-async def test_setup_writes_statistics(recorder_mock, enable_custom_integrations, hass):
+async def test_legacy_statistics_without_daily_series(recorder_mock, enable_custom_integrations, hass):
     from homeassistant.components.recorder.statistics import statistics_during_period
     from pytest_homeassistant_custom_component.components.recorder.common import (
         async_wait_recording_done,

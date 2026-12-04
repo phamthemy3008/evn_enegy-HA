@@ -4,12 +4,18 @@ from datetime import timedelta
 
 DEFAULT_SCAN_INTERVAL = timedelta(hours=2)
 
+# Consecutive "invalid credentials" results before asking the user to re-authenticate
+AUTH_FAILURE_THRESHOLD = 3
+
+# EVNHCMC: days of daily readings fetched on every poll (back-fills statistics gaps)
+HCMC_HISTORY_DAYS = 30
+
 DOMAIN = "evn_power_insights"
 
 CONF_DEVICE_NAME = "EVN Power Insights"
 CONF_DEVICE_MODEL = "EVN Power Insights"
 CONF_DEVICE_MANUFACTURER = "EVN Power Insights"
-CONF_DEVICE_SW_VERSION = "0.1.5"
+CONF_DEVICE_SW_VERSION = "0.2.0"
 
 CONF_USERNAME = "username"
 CONF_PASSWORD = "password"
@@ -30,8 +36,12 @@ CONF_ERR_INVALID_ID = "error_ma_kh_deny"
 ID_ECON_TOTAL_NEW = "econ_total_new"
 ID_ECON_TOTAL_OLD = "econ_total_old"
 ID_ENERGY_TOTAL = "energy_total"
-ID_ENERGY_TOTAL_DERIVED = "energy_total_derived"
-ID_ENERGY_DELTA = "energy_delta"
+ID_DAILY_SERIES = "daily_series"
+
+# Sensors removed in v0.2.0 (their entities are deleted from the registry on setup).
+# They were credited to the poll time instead of the measurement day; the external
+# statistic "<customer_id>_energy_backdate" is the correct Energy Dashboard source.
+REMOVED_SENSOR_KEYS = ("energy_total_derived", "energy_delta")
 ID_ECON_DAILY_NEW = "econ_daily_new"
 ID_ECON_DAILY_OLD = "econ_daily_old"
 ID_ECON_MONTHLY_NEW = "econ_monthly_new"

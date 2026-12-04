@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from . import evn_power_insights
-from .const import DOMAIN
+from .const import CONF_AREA, DOMAIN
 from .sensor import EVNDevice
 
 PLATFORMS = ["sensor"]
@@ -14,6 +14,13 @@ PLATFORMS = ["sensor"]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Establish connection with EVN Cloud."""
+    # Versions < 0.2.0 persisted session tokens inside the area dict
+    area = entry.data.get(CONF_AREA) or {}
+    if (cleaned := evn_power_insights.clean_area(area)) != area:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_AREA: cleaned}
+        )
+
     # Deep copy: login methods write tokens into the area dict, which must not
     # mutate the persisted entry.data in memory.
     entry_config = copy.deepcopy(dict(entry.data))

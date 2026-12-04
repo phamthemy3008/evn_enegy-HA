@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import copy
 from typing import Any
 import os
 
@@ -102,8 +103,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                     self._abort_if_unique_id_configured()
 
+                    # Do not persist the session tokens login() stored in the area dict
+                    data = {
+                        **self._user_data,
+                        CONF_AREA: evn_power_insights.clean_area(self._user_data[CONF_AREA]),
+                    }
                     return self.async_create_entry(
-                        title=self._user_data[CONF_CUSTOMER_ID], data=self._user_data
+                        title=self._user_data[CONF_CUSTOMER_ID], data=data
                     )
 
         data_schema = {}
@@ -183,7 +189,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> FlowResult:
         """Handle reconfiguration of existing entry (update credentials)."""
         entry = self._get_reconfigure_entry()
-        self._user_data = dict(entry.data)
+        # Deep copy: login() writes tokens into the area dict
+        self._user_data = copy.deepcopy(dict(entry.data))
 
         if user_input is not None:
             self._user_data.update(user_input)
@@ -199,11 +206,55 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         "evn_name": self._user_data[CONF_AREA].get("name"),
                     },
                 )
-            return self.async_update_reload_and_abort(entry, data=self._user_data)
+            return self.async_update_reload_and_abort(
+                entry,
+                data_updates={
+                    CONF_USERNAME: self._user_data[CONF_USERNAME],
+                    CONF_PASSWORD: self._user_data[CONF_PASSWORD],
+                },
+            )
 
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema(AUTH_FIELD(self._user_data)),
+            description_placeholders={
+                "customer_id": self._user_data[CONF_CUSTOMER_ID],
+                "evn_name": self._user_data[CONF_AREA].get("name"),
+            },
+        )
+
+    async def async_step_reauth(
+        self, entry_data: dict[str, Any]
+    ) -> FlowResult:
+        """Start re-authentication when EVN rejects the stored credentials."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Ask for new EVN credentials."""
+        entry = self._get_reauth_entry()
+        self._user_data = copy.deepcopy(dict(entry.data))
+        errors = {}
+
+        if user_input is not None:
+            self._user_data.update(user_input)
+            self._api = evn_power_insights.EVNAPI(self.hass, True)
+            verify_account = await self._try_auth()
+            if verify_account == CONF_SUCCESS:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        CONF_USERNAME: self._user_data[CONF_USERNAME],
+                        CONF_PASSWORD: self._user_data[CONF_PASSWORD],
+                    },
+                )
+            errors["base"] = verify_account
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(AUTH_FIELD(self._user_data)),
+            errors=errors,
             description_placeholders={
                 "customer_id": self._user_data[CONF_CUSTOMER_ID],
                 "evn_name": self._user_data[CONF_AREA].get("name"),

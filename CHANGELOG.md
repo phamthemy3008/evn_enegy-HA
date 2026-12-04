@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.0
+**Breaking:** xoá sensor `energy_total_derived` ("EVN Energy (theo thoi diem do)") và `energy_delta`. Hai sensor này tính điện năng vào giờ poll thay vì ngày tiêu thụ. Nguồn đúng cho Energy Dashboard là thống kê `evn_power_insights:<mã_kh>_energy_backdate`. Entity cũ được tự động xoá khỏi registry.
+
+- EVNHCMC: ghi statistics **theo từng ngày** từ chuỗi chỉ số EVN trả về, thay cho 3–4 điểm neo. Mỗi lần có chỉ số mới, integration ghi lại 30 ngày gần nhất, nên tự bù các ngày bị thiếu (HA tắt, EVN trễ).
+  - Sửa lỗi ngày đầu kỳ hoá đơn hiện 0 kWh và ngày kế tiếp bị gấp đôi.
+  - Quy ước ngày đã kiểm chứng bằng response thật: chỉ số ở `thoidiemdo` X là số chốt lúc 00:00 ngày X, tức tổng tích luỹ cuối ngày X−1.
+  - Ưu tiên `tong_p_giao` (tổng mọi khung giờ) thay vì `p_giao_bt`, để đúng với công tơ 3 giá.
+- Statistic mới bắt đầu từ 0, không còn cột vọt bằng cả chỉ số công tơ ở ngày đầu tiên. Statistic cũ (giá trị tuyệt đối) được ghi tiếp liền mạch, không cần xoá.
+- Thêm luồng đăng nhập lại (reauth): HA hiện thông báo khi EVN từ chối mật khẩu ngay lúc setup, hoặc 3 lần liên tiếp khi đang chạy.
+- Không còn lưu session/token của EVN vào config entry. Token đã lưu từ phiên bản cũ được tự dọn.
+- Khai báo phụ thuộc `recorder` trong `manifest.json`. Phiên bản HA tối thiểu trong `hacs.json` sửa thành 2025.11.0.
+- Thêm CI trên GitHub Actions (pytest, hassfest, HACS validation).
+
 ## v0.1.5
 - Sửa lỗi mất dữ liệu khi EVN lỗi tạm thời: update thất bại giờ raise `UpdateFailed` (trước đây bị coi là thành công và phải chờ 24 giờ).
 - Chuyển khởi tạo coordinator sang `__init__.py` để HA tự retry setup khi lần cập nhật đầu tiên lỗi (trước đây platform sensor bị bỏ qua, không có entity nào cho đến khi restart).

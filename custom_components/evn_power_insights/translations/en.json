@@ -3,7 +3,9 @@
         "abort": {
             "already_configured": "A device with your Customer ID has already been configured.",
             "not_supported": "Based on your Customer ID: **{customer_id}**\nAutomatically detect your EVN location:\n- EVN Company: **{evn_name}**\n- EVN Location: **{evn_location}**\n- EVN Branch: **{evn_branch}**\n\nUnfortunately, your EVN location has not been supported yet.\nPlease open an issue in the repository.",
-            "unknown": "Invalid EVN Customer ID: **{customer_id}**"
+            "unknown": "Invalid EVN Customer ID: **{customer_id}**",
+            "reauth_successful": "Re-authentication was successful.",
+            "reconfigure_successful": "Credentials updated successfully."
         },
         "error": {
             "cannot_connect": "Failed to connect to EVN Server.",
@@ -39,6 +41,13 @@
                     "password": "Password"
                 },
                 "description": "Update your EVN credentials for:\n\n- Customer ID: **{customer_id}**\n- EVN Branch: **{evn_name}**"
+            },
+            "reauth_confirm": {
+                "data": {
+                    "username": "Username",
+                    "password": "Password"
+                },
+                "description": "EVN rejected the saved credentials. Please enter the current username and password for:\n\n- Customer ID: **{customer_id}**\n- EVN Branch: **{evn_name}**"
             }
         }
     }

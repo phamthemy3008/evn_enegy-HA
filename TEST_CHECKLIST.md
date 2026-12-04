@@ -39,6 +39,16 @@ Sau khi integration được cấu hình:
    - [ ] Dữ liệu được cập nhật theo chu kỳ mặc định (2 giờ)
    - [ ] Giá trị hiển thị đúng với dữ liệu EVN
 
+3. **Kiểm tra Energy Dashboard / statistics**
+   - [ ] Developer Tools > Statistics có `evn_power_insights:<customer_id>_energy_backdate`
+   - [ ] Energy Dashboard (xem theo tháng): lượng điện từng ngày khớp cột "Tổng" trên cskh.evnhcmc.vn (Tra cứu > điện năng theo ngày)
+   - [ ] Ngày bắt đầu kỳ hoá đơn không bị 0, ngày kế tiếp không bị gấp đôi
+   - [ ] Không có cột bất thường bằng cả chỉ số công tơ (hàng nghìn kWh)
+
+4. **Kiểm tra đăng nhập lại**
+   - [ ] Đổi mật khẩu EVN → sau tối đa 3 lần cập nhật lỗi (~6 giờ), HA hiện thông báo yêu cầu đăng nhập lại
+   - [ ] Nhập mật khẩu mới trong thông báo → integration tự tải lại và có dữ liệu
+
 ## Test Logs
 
 1. **Kiểm tra logs**
@@ -58,6 +68,13 @@ Sau khi integration được cấu hình:
 2. **Test reload integration**
    - [ ] Sau khi unload, add lại integration
    - [ ] Integration hoạt động bình thường
+
+## Test tự động
+
+```bash
+pip install -r requirements_test.txt
+pytest
+```
 
 ## Ghi chú
 

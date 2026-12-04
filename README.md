@@ -7,11 +7,12 @@ Tích hợp này lấy dữ liệu điện năng tiêu thụ từ các cổng EV
 ## Tính năng
 - Theo dõi nhiều mã khách hàng trên cùng một HA.
 - Tự động xác định chi nhánh EVN.
-- Sensor Energy dựa theo thời điểm đo để dùng trong Energy Dashboard.
+- Thống kê điện năng theo **ngày tiêu thụ thực tế** cho Energy Dashboard (tự bù các ngày bị thiếu trong 30 ngày gần nhất với EVNHCMC).
+- Tự yêu cầu đăng nhập lại khi EVN từ chối mật khẩu đã lưu.
 - Hỗ trợ 5 tổng công ty EVN: EVNHANOI, EVNHCMC, EVNNPC, EVNCPC, EVNSPC.
 
 ## Yêu cầu
-- Home Assistant 2022.7.0 trở lên.
+- Home Assistant 2025.11.0 trở lên.
 - Công tơ điện tử đo xa có dữ liệu theo ngày.
 - Tài khoản EVN hợp lệ (username/password).
 
@@ -38,16 +39,21 @@ Tích hợp này lấy dữ liệu điện năng tiêu thụ từ các cổng EV
 4. Nhập `Username`, `Password`, và `Ngày bắt đầu hóa đơn` (chỉ yêu cầu ở một số khu vực; ví dụ EVNCPC không cần).
 
 ## Sensor và Energy Dashboard
-Sensor được giữ lại để dùng cho Energy Dashboard:
-- `EVN Energy (theo thoi diem do)` (chuẩn Energy)
+- Sensor `sensor.<mã_kh>_energy_total` (**Tổng điện năng**): chỉ số công tơ mới nhất, dùng để hiển thị.
+- Thống kê `evn_power_insights:<mã_kh>_energy_backdate` (**EVN Power Insights: <mã KH> EVN Energy (theo thoi diem do)**): điện năng gắn đúng vào ngày tiêu thụ. **Đây là nguồn dùng cho Energy Dashboard.**
 
 Thêm vào Energy Dashboard:
-1. Settings → Energy → Add consumption.
-2. Chọn entity `EVN Energy (theo thoi diem do)` (kWh).
+1. Settings → Dashboards → Energy → Electricity grid → Add consumption.
+2. Chọn thống kê **EVN Power Insights: <mã KH> EVN Energy (theo thoi diem do)**.
+
+> Không chọn sensor `Tổng điện năng`: HA sẽ tính lượng điện vào giờ integration lấy dữ liệu, không phải ngày tiêu thụ, nên cột sẽ bị lệch ngày.
+
+Từ v0.2.0, hai sensor `EVN Energy (theo thoi diem do)` (`energy_total_derived`) và `Điện năng tiêu thụ (giữa 2 lần cập nhật)` (`energy_delta`) đã bị xoá vì cùng gặp lỗi lệch ngày nói trên. Nếu Energy Dashboard của bạn đang dùng một trong hai sensor này, hãy đổi sang thống kê ở trên.
 
 ## Giới hạn
 - Dữ liệu được kiểm tra mỗi 2 giờ (EVN thường chỉ cập nhật chỉ số 1 lần/ngày), không tức thì.
-- Ngày hiển thị trong Energy được ghi theo thời điểm đo công tơ nếu có.
+- EVN chốt chỉ số lúc 00:00, nên lượng điện của hôm nay chỉ xuất hiện vào ngày mai.
+- Ghi thống kê theo từng ngày (có bù dữ liệu thiếu) hiện mới áp dụng cho EVNHCMC. Các khu vực khác vẫn dùng cách ghi cũ.
 
 ## Hỗ trợ
 Vui lòng tạo issue trên GitHub repository.
