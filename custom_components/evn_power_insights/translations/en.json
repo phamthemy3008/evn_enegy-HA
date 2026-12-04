@@ -11,7 +11,8 @@
             "unknown": "Unexpected error. Please open an issue in the repository.",
             "not_supported": "Your EVN Branch has not been supported yet. Please open an issue in the repository.",
             "error_ma_kh_deny": "Invalid EVN Customer ID. Please recheck your Customer ID",
-            "no_monitor": "Your monitor is not supported yet. Please choose another Customer ID"
+            "no_monitor": "Your monitor is not supported yet. Please choose another Customer ID",
+            "empty": "EVN has no daily readings for this period yet. Please try again later."
         },
         "step": {
             "customer_id": {

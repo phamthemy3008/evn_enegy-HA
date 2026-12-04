@@ -1,5 +1,6 @@
 """Setup and manage the EVN API."""
 
+import asyncio
 import base64
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -10,14 +11,15 @@ import ssl
 import time
 from typing import Any
 
+import aiohttp
 from dateutil import parser
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import (
     async_create_clientsession,
     async_get_clientsession,
 )
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_EMPTY,
@@ -53,6 +55,12 @@ from .types import EVN_NAME, VIETNAM_EVN_AREA, Area
 
 _LOGGER = logging.getLogger(__name__)
 
+# Upper bound for a single EVN request (aiohttp default is 5 minutes)
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
+
+# Fallback lifetime when EVNHCMC does not send an explicit cookie expiry
+HCMC_DEFAULT_SESSION_LIFETIME = timedelta(hours=1)
+
 def create_ssl_context():
     """Create SSL context with cipher settings"""
     context = ssl.create_default_context()
@@ -69,7 +77,7 @@ class EVNAPI:
         """Construct EVNAPI wrapper."""
         self.hass = hass  # Store hass instance
         self._session = (
-            async_create_clientsession(hass)
+            async_create_clientsession(hass, timeout=REQUEST_TIMEOUT)
             if is_new_session
             else async_get_clientsession(hass)
         )
@@ -208,27 +216,30 @@ class EVNAPI:
         if status != CONF_SUCCESS:
             return status
 
-        login_state = resp_json["state"]
+        login_state = resp_json.get("state")
 
         if login_state in (CONF_SUCCESS, "login"):
-            cookies = resp.headers.get("Set-Cookie", "")
-            evn_session = None
-            expires = None
-            for cookie in cookies.split(";"):
-                if "evn_session=" in cookie:
-                    evn_session = cookie.split("evn_session=")[-1].strip()
-                if "expires=" in cookie:
-                    expires = cookie.split("expires=")[-1].strip()
-                    expires = parser.parse(expires)
+            evn_session, expires_str = extract_cookie(resp, "evn_session")
 
             if evn_session:
-                self._evn_area["evn_session"] = evn_session
-                if expires:
-                    self._evn_area["expires"] = expires.replace(tzinfo=timezone.utc)
-                    _LOGGER.info("Login successful. Session: %s", evn_session)
-                    return CONF_SUCCESS
+                expires = None
+                if expires_str:
+                    try:
+                        expires = parser.parse(expires_str)
+                    except (ValueError, OverflowError):
+                        _LOGGER.debug("Cannot parse EVNHCMC cookie expiry: %s", expires_str)
 
-        _LOGGER.error(f"Unable to login into EVN Endpoint: {resp_json}")
+                if expires is None:
+                    expires = dt_util.utcnow() + HCMC_DEFAULT_SESSION_LIFETIME
+                elif expires.tzinfo is None:
+                    expires = expires.replace(tzinfo=timezone.utc)
+
+                self._evn_area["evn_session"] = evn_session
+                self._evn_area["expires"] = expires
+                _LOGGER.debug("EVNHCMC login successful, session expires at %s", expires)
+                return CONF_SUCCESS
+
+        _LOGGER.error("Unable to login into EVNHCMC (state=%s)", login_state)
         return CONF_ERR_INVALID_AUTH
 
     async def login_evnnpc(self, username, password) -> str:
@@ -360,8 +371,8 @@ class EVNAPI:
         if self.is_token_expired():
             login_status = await self.login_evnhanoi(username, password)
             if login_status != CONF_SUCCESS:
-                raise ConfigEntryNotReady("Token expired and failed to reauthenticate")
-                    
+                return {"status": login_status, "data": "Token expired and failed to reauthenticate"}
+
         headers = {
             "Authorization": f"Bearer {self._evn_area.get('access_token')}",
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/104.0.0.0 Safari/537.36",
@@ -483,15 +494,11 @@ class EVNAPI:
         else:    
             evn_session_expires = None
 
-        if not evn_session_expires:
+        if not evn_session_expires or dt_util.utcnow() >= evn_session_expires:
+            _LOGGER.debug("EVNHCMC session missing or expired, logging in again")
             login_status = await self.login_evnhcmc(username, password)
             if login_status != CONF_SUCCESS:
-                raise ConfigEntryNotReady("Failed to reauthenticate due to invalid session expiration.")
-        elif datetime.now(tz=timezone.utc) >= evn_session_expires:
-            _LOGGER.info("Session expired. Attempting to login again...")
-            login_status = await self.login_evnhcmc(username, password)
-            if login_status != CONF_SUCCESS:
-                raise ConfigEntryNotReady("Session expired and failed to reauthenticate")       
+                return {"status": login_status, "data": "EVNHCMC login failed"}
 
         headers = {
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/104.0.0.0 Safari/537.36",
@@ -518,7 +525,7 @@ class EVNAPI:
         if status != CONF_SUCCESS:
             return resp_json
 
-        state = resp_json["state"]
+        state = resp_json.get("state")
 
         if state != CONF_SUCCESS:
             if state == "error_login":
@@ -527,9 +534,15 @@ class EVNAPI:
             _LOGGER.error(
                 f"Cannot request new data from EVN Server for customer ID: {customer_id}\n{resp_json}"
             )
-            return {"status": state, "data": resp_json}
+            return {"status": state or CONF_ERR_UNKNOWN, "data": resp_json}
 
-        resp_json = resp_json["data"]["sanluong_tungngay"]
+        resp_json = (resp_json.get("data") or {}).get("sanluong_tungngay") or []
+
+        if not resp_json:
+            return {
+                "status": CONF_EMPTY,
+                "data": f"No daily readings from {from_date} to {to_date}",
+            }
 
         def _get_date(item):
             return item.get("thoidiemdo") or item.get("ngayFull")
@@ -589,31 +602,42 @@ class EVNAPI:
             "previous_date": previous_date.date(),
         }
 
-        resp = await self._session.post(
-            url=self._evn_area.get("evn_payment_url"),
-            data={"input_makh": customer_id},
-            ssl=ssl_context,
-            headers=headers,
-        )
-        status, resp_json = await json_processing(resp)
-
         payment_status = CONF_ERR_UNKNOWN
         m_payment_status = 0
 
-        if status == CONF_SUCCESS:
-            if "isNo" in resp_json["data"]:
-                if resp_json["data"].get("isNo") == 1:
+        # Payment info is optional: a failure here must never discard the
+        # energy data fetched above.
+        try:
+            resp = await self._session.post(
+                url=self._evn_area.get("evn_payment_url"),
+                data={"input_makh": customer_id},
+                ssl=ssl_context,
+                headers=headers,
+            )
+            status, resp_json = await json_processing(resp)
+
+            payment_data = (
+                resp_json.get("data")
+                if status == CONF_SUCCESS and isinstance(resp_json, dict)
+                else None
+            )
+
+            if isinstance(payment_data, dict):
+                if payment_data.get("isNo") == 1:
                     payment_status = STATUS_PAYMENT_NEEDED
+                    total = (payment_data.get("info_no") or {}).get("TONG_TIEN")
+                    if total:
+                        m_payment_status = int(str(total).replace(".", ""))
 
-                    if "info_no" in resp_json["data"]:
-                        m_payment_status = int(
-                            resp_json["data"]["info_no"]
-                            .get("TONG_TIEN")
-                            .replace(".", "")
-                        )
-
-                elif resp_json["data"].get("isNo") == 0:
+                elif payment_data.get("isNo") == 0:
                     payment_status = STATUS_N_PAYMENT_NEEDED
+
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, AttributeError) as err:
+            _LOGGER.debug(
+                "[EVN ID %s] Cannot fetch EVNHCMC payment info: %s", customer_id, err
+            )
+            payment_status = CONF_ERR_UNKNOWN
+            m_payment_status = 0
 
         fetched_data.update(
             {ID_PAYMENT_NEEDED: payment_status, ID_M_PAYMENT_NEEDED: m_payment_status}
@@ -804,7 +828,7 @@ class EVNAPI:
                 current_einfo.get("thoiDiem"), "%Hh%M - %d/%m/%Y"
             )
         except Exception:
-            to_date = datetime.now().date()
+            to_date = dt_util.now().date()
 
         fetched_data.update(
             {
@@ -991,7 +1015,7 @@ async def json_processing(resp):
 
 def formatted_result(raw_data: dict) -> dict:
     res = {}
-    time_obj = datetime.now()
+    time_obj = dt_util.now()
 
     res["status"] = CONF_SUCCESS
 
@@ -1091,12 +1115,12 @@ def formatted_result(raw_data: dict) -> dict:
     if ID_FROM_DATE in raw_data:
         res[ID_FROM_DATE] = {"value": raw_data.get("from_date").strftime("%d/%m/%Y")}
     else:
-        first_day_of_month = datetime.now().replace(day=1)
+        first_day_of_month = time_obj.replace(day=1)
         res[ID_FROM_DATE] = {"value": first_day_of_month.strftime("%d/%m/%Y")}
 
     res[ID_TO_DATE] = {"value": raw_data.get("to_date").strftime("%d/%m/%Y")}
 
-    res[ID_LATEST_UPDATE] = {"value": time_obj.astimezone()}
+    res[ID_LATEST_UPDATE] = {"value": time_obj}
 
     return res
 
@@ -1148,7 +1172,7 @@ def generate_datetime(monthly_start=1, offset=0):
     #           - E-monitor value at 23:59 10/09/2022
 
     from_date = ""
-    time_obj = datetime.now()
+    time_obj = dt_util.now()
 
     current_day = int(time_obj.strftime("%-d"))
     monthly_start_str = "{:0>2}".format(monthly_start - 1 + offset)
@@ -1230,6 +1254,32 @@ def format_loadshedding(raw_value: str) -> str:
     
     except Exception as e:
         return STATUS_LOADSHEDDING
+
+def extract_cookie(resp, name):
+    """Return (value, expires) of cookie `name` from a response.
+
+    Looks at all Set-Cookie headers (headers.get() only returns the first one).
+    """
+    morsel = resp.cookies.get(name)
+    if morsel is not None and morsel.value:
+        return morsel.value, (morsel["expires"] or None)
+
+    # Fallback for headers aiohttp's cookie parser could not handle
+    for header in resp.headers.getall("Set-Cookie", []):
+        parts = [part.strip() for part in header.split(";")]
+        if parts and parts[0].startswith(f"{name}="):
+            value = parts[0].split("=", 1)[1]
+            expires = next(
+                (
+                    part.split("=", 1)[1]
+                    for part in parts[1:]
+                    if part.lower().startswith("expires=")
+                ),
+                None,
+            )
+            return (value or None), expires
+
+    return None, None
 
 def strip_date_range(date_str):
     if "đến" in date_str:

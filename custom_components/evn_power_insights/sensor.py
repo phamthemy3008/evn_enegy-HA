@@ -26,6 +26,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
+    UpdateFailed,
 )
 from homeassistant.util import dt as dt_util
 from homeassistant.const import UnitOfEnergy
@@ -67,12 +68,8 @@ async def async_setup_entry(
 ):
     """Setup the sensor platform."""
 
-    entry_config = hass.data[DOMAIN][entry.entry_id]
-
-    evn_api = evn_power_insights.EVNAPI(hass, True)
-    evn_device = EVNDevice(entry.entry_id, entry_config, evn_api)
-
-    await evn_device.async_create_coordinator(hass)
+    # Device + coordinator are created (and first-refreshed) in __init__.py
+    evn_device: EVNDevice = hass.data[DOMAIN][entry.entry_id]
 
     entities = []
     entities.extend(
@@ -176,7 +173,7 @@ class EVNDevice:
                 "last_total": current_total,
                 "derived_total": derived_total,
                 "last_delta": delta,
-                "last_update": datetime.utcnow().isoformat(),
+                "last_update": dt_util.utcnow().isoformat(),
             }
         )
         await self.async_save_energy_state()
@@ -202,7 +199,7 @@ class EVNDevice:
 
         # EVN API sometimes stamps readings with today's date (e.g. 11 AM fetch)
         # even though the data belongs to yesterday — shift back to t-1 in that case.
-        today = datetime.now().date()
+        today = dt_util.now().date()
         if to_date >= today:
             to_date = today - timedelta(days=1)
 
@@ -294,55 +291,59 @@ class EVNDevice:
         await self.async_save_energy_state()
 
     async def update(self) -> dict[str, Any]:
-        """Update device data from EVN Endpoints."""
+        """Update device data from EVN Endpoints.
 
-        self._data = await self._api.request_update(
+        Raises UpdateFailed on any non-success status so the coordinator marks
+        the update as failed (entities become unavailable, setup is retried on
+        first refresh) instead of silently waiting for the next interval.
+        Previous data is kept in self._data until a successful fetch.
+        """
+
+        new_data = await self._api.request_update(
             self._area_name, self._username, self._password, self._customer_id, self._monthly_start
         )
+        status = new_data.get("status")
 
-        status = self._data.get("status")
+        if status == CONF_ERR_INVALID_AUTH:
+            _LOGGER.info(
+                "[EVN ID %s] Expired session, try reauthenticating.",
+                self._customer_id,
+            )
+
+            login_state = await self._api.login(
+                self._area_name, self._username, self._password, self._customer_id
+            )
+
+            if login_state == CONF_SUCCESS:
+                new_data = await self._api.request_update(
+                    self._area_name,
+                    self._username,
+                    self._password,
+                    self._customer_id,
+                    self._monthly_start,
+                )
+                status = new_data.get("status")
+            else:
+                status = login_state
 
         if status != CONF_SUCCESS:
-
-            if status == CONF_ERR_INVALID_AUTH:
-                _LOGGER.info(
-                    "[EVN ID %s] Expired session, try reauthenticating.",
-                    self._customer_id,
-                )
-
-                login_state = await self._api.login(
-                    self._area_name, self._username, self._password, self._customer_id
-                )
-
-                if login_state == CONF_SUCCESS:
-                    self._data = await self._api.request_update(
-                        self._area_name,
-                        self._username,
-                        self._password,
-                        self._customer_id,
-                        self._monthly_start,
-                    )
-                    status = self._data.get("status")
-
-        if status == CONF_SUCCESS:
-            _LOGGER.info(
-                "[EVN ID %s] Successfully fetched new data from EVN Server.",
-                self._customer_id,
+            raise UpdateFailed(
+                f"[EVN ID {self._customer_id}] Could not fetch new data - "
+                f"status={status}, data={new_data.get('data')}"
             )
-            await self._update_derived_energy()
 
-        else:
-            _LOGGER.warning(
-                "[EVN ID %s] Could not fetch new data - %s",
-                self._customer_id,
-                self._data.get("data"),
-            )
+        self._data = new_data
+        _LOGGER.info(
+            "[EVN ID %s] Successfully fetched new data from EVN Server.",
+            self._customer_id,
+        )
+        await self._update_derived_energy()
 
         return self._data
 
     async def _async_update(self):
         """Fetch the latest data from EVN."""
-        await self.update()
+        return await self.update()
 
     async def async_create_coordinator(self, hass: HomeAssistant) -> None:
         """Create the coordinator for this specific device."""
@@ -459,10 +460,7 @@ class EVNSensor(CoordinatorEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """Return the availability of the sensor."""
-        return (
-            self._device._data["status"] == CONF_SUCCESS
-            and self.native_value is not None
-        )
+        return super().available and self.native_value is not None
 
     @property
     def last_reset(self):
