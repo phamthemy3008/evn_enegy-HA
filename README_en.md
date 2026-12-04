@@ -7,11 +7,12 @@ This integration fetches EVN electricity consumption data per region and exposes
 ## Features
 - Track multiple customer IDs on one HA instance.
 - Automatic EVN branch detection.
-- Energy sensor based on meter timestamp for Energy Dashboard.
+- Energy statistics attributed to the **actual consumption day** for the Energy Dashboard (EVNHCMC back-fills missing days within the last 30 days).
+- Asks you to re-authenticate when EVN rejects the stored password.
 - Supports 5 EVN companies: EVNHANOI, EVNHCMC, EVNNPC, EVNCPC, EVNSPC.
 
 ## Requirements
-- Home Assistant 2022.7.0 or newer.
+- Home Assistant 2025.11.0 or newer.
 - Smart meter with daily remote readings.
 - Valid EVN account (username/password).
 
@@ -32,19 +33,24 @@ This integration fetches EVN electricity consumption data per region and exposes
 4. Enter `Username`, `Password`, and `Billing start date` (only required for some regions; e.g. EVNCPC does not need it).
 
 ## Sensors and Energy Dashboard
-The only sensor kept for Energy Dashboard:
-- `EVN Energy (theo thoi diem do)` (Energy compliant)
+- Sensor `sensor.<customer_id>_energy_total` (**Tổng điện năng**): latest meter reading, for display.
+- Statistic `evn_power_insights:<customer_id>_energy_backdate` (**EVN Power Insights: <customer ID> EVN Energy (theo thoi diem do)**): energy attributed to the consumption day. **Use this one in the Energy Dashboard.**
 
 Add to Energy Dashboard:
-1. Settings → Energy → Add consumption.
-2. Choose `EVN Energy (theo thoi diem do)` (kWh) entity.
+1. Settings → Dashboards → Energy → Electricity grid → Add consumption.
+2. Choose the statistic **EVN Power Insights: <customer ID> EVN Energy (theo thoi diem do)**.
+
+> Do not pick the `Tổng điện năng` sensor: HA would credit the energy to the hour the integration polled, not to the day it was consumed.
+
+The sensors `energy_total_derived` and `energy_delta` were removed in v0.2.0 for the same reason. If your Energy Dashboard used one of them, switch to the statistic above.
 
 ## Limitations
 - Data is checked every 2 hours (EVN usually publishes readings once a day), not real-time.
-- Energy date is recorded based on meter time when available.
+- EVN reads the meter at 00:00, so today's consumption appears tomorrow.
+- Per-day statistics with back-fill currently apply to EVNHCMC only; other regions keep the previous method.
 
 ## Support
-Please open an issue or follow guidance in `SECURITY.md`.
+Please open an issue on the GitHub repository.
 
 ## References
 - https://github.com/trvqhuy/nestup_evn/tree/main

@@ -2,8 +2,8 @@
 
 import asyncio
 import base64
-from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from dataclasses import asdict, fields
+from datetime import date, datetime, timedelta, timezone
 import json
 import logging
 import os
@@ -30,6 +30,8 @@ from .const import (
     CONF_ERR_NOT_SUPPORTED,
     CONF_ERR_UNKNOWN,
     CONF_SUCCESS,
+    HCMC_HISTORY_DAYS,
+    ID_DAILY_SERIES,
     ID_ECON_DAILY_NEW,
     ID_ECON_DAILY_OLD,
     ID_ECON_MONTHLY_NEW,
@@ -510,11 +512,17 @@ class EVNAPI:
 
         ssl_context = await self.hass.async_add_executor_job(ssl.create_default_context)
 
+        # Fetch at least HCMC_HISTORY_DAYS of readings (not only the current
+        # billing period) so statistics gaps can be back-filled.
+        billing_from = parser.parse(from_date, dayfirst=True).date()
+        history_from = dt_util.now().date() - timedelta(days=HCMC_HISTORY_DAYS)
+        fetch_from = min(billing_from, history_from).strftime("%d/%m/%Y")
+
         resp = await self._session.post(
             url=self._evn_area.get("evn_data_url"),
             data={
                 "input_makh": customer_id,
-                "input_tungay": from_date,
+                "input_tungay": fetch_from,
                 "input_denngay": to_date,
             },
             ssl=ssl_context,
@@ -544,47 +552,36 @@ class EVNAPI:
                 "data": f"No daily readings from {from_date} to {to_date}",
             }
 
-        def _get_date(item):
-            return item.get("thoidiemdo") or item.get("ngayFull")
+        # Verified against a real response: "thoidiemdo" X carries the meter
+        # reading taken at 00:00 of day X, i.e. the cumulative total at the END
+        # of day X-1 (Tong[X] == reading[X+1] - reading[X]). The reading of
+        # today is present while its "Tong" is still 0.
+        readings: dict[date, float] = {}
+        for item in resp_json:
+            raw_date = item.get("thoidiemdo") or item.get("ngayFull")
+            # tong_p_giao = all tariff periods; p_giao_bt is only the normal-hour
+            # part on 3-price meters.
+            raw_total = item.get("tong_p_giao") or item.get("p_giao_bt")
+            if not raw_date or raw_total in (None, ""):
+                continue
+            try:
+                reading_date = strip_date_range(raw_date).date()
+            except (ValueError, OverflowError):
+                _LOGGER.debug("Skipping EVNHCMC record with invalid date: %s", raw_date)
+                continue
+            readings[reading_date] = round(safe_float(raw_total), 2)
 
-        from_date = strip_date_range(_get_date(resp_json[0]))
-        first_index = 0
-        latest_index = -1 if len(resp_json) > 1 else 0
-        prev_index = -2 if len(resp_json) > 1 else 0
-        prevprev_index = -3 if len(resp_json) > 2 else prev_index
+        if not readings:
+            return {"status": CONF_EMPTY, "data": "No usable daily readings"}
 
-        # thoidiemdo is the meter-reading timestamp (start of that day = end of previous day),
-        # so the daily delta belongs to the day before the reading date.
-        to_date = strip_date_range(_get_date(resp_json[latest_index])) - timedelta(days=1)
-        previous_date = strip_date_range(_get_date(resp_json[prev_index])) - timedelta(days=1)
+        ordered = sorted(readings.items())
 
-        econ_total_new = round(
-            safe_float(
-                resp_json[latest_index].get("p_giao_bt")
-                or resp_json[latest_index].get("tong_p_giao")
-            ),
-            2,
-        )
-        econ_total_start = round(
-            safe_float(
-                resp_json[first_index].get("p_giao_bt")
-                or resp_json[first_index].get("tong_p_giao")
-            ),
-            2,
-        )
-        econ_total_prev = round(
-            safe_float(
-                resp_json[prev_index].get("p_giao_bt")
-                or resp_json[prev_index].get("tong_p_giao")
-            ),
-            2,
-        )
-        econ_total_prevprev = round(
-            safe_float(
-                resp_json[prevprev_index].get("p_giao_bt")
-                or resp_json[prevprev_index].get("tong_p_giao")
-            ),
-            2,
+        latest_date, econ_total_new = ordered[-1]
+        prev_date, econ_total_prev = ordered[-2] if len(ordered) > 1 else ordered[-1]
+        econ_total_prevprev = ordered[-3][1] if len(ordered) > 2 else econ_total_prev
+        # Start of the billing period (window may begin earlier)
+        start_date, econ_total_start = next(
+            ((day, total) for day, total in ordered if day >= billing_from), ordered[0]
         )
 
         econ_daily_new = round(max(econ_total_new - econ_total_prev, 0.0), 2)
@@ -597,9 +594,13 @@ class EVNAPI:
             ID_ECON_DAILY_NEW: econ_daily_new,
             ID_ECON_DAILY_OLD: econ_daily_old,
             ID_ECON_MONTHLY_NEW: round(econ_total_new - econ_total_start, 2),
-            "to_date": to_date.date(),
-            "from_date": from_date.date(),
-            "previous_date": previous_date.date(),
+            "to_date": latest_date - timedelta(days=1),
+            "from_date": start_date,
+            "previous_date": prev_date - timedelta(days=1),
+            # (consumption day, cumulative kWh at the end of that day)
+            ID_DAILY_SERIES: [
+                (day - timedelta(days=1), total) for day, total in ordered
+            ],
         }
 
         payment_status = CONF_ERR_UNKNOWN
@@ -1122,6 +1123,9 @@ def formatted_result(raw_data: dict) -> dict:
 
     res[ID_LATEST_UPDATE] = {"value": time_obj}
 
+    if raw_data.get(ID_DAILY_SERIES):
+        res[ID_DAILY_SERIES] = {"value": raw_data[ID_DAILY_SERIES]}
+
     return res
 
 def get_evn_info(evn_customer_id: str):
@@ -1309,6 +1313,12 @@ async def fetch_with_retries(
             _LOGGER.error(f"Attempt {attempt + 1}/{max_retries} encountered an error: {str(e)}")
 
     raise Exception(f"Failed to fetch data of {api_name} after {max_retries} attempts.")
+
+AREA_FIELDS = tuple(field.name for field in fields(Area))
+
+def clean_area(area: dict) -> dict:
+    """Area config without the session tokens that login methods add to it."""
+    return {key: area.get(key) for key in AREA_FIELDS if key in area}
 
 def get_evn_info_sync(customer_id: str, branches_data=None):
     """Synchronous helper to get EVN info"""

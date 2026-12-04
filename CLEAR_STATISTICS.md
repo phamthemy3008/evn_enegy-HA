@@ -1,6 +1,8 @@
 # Hướng dẫn Clear Statistics cũ
 
-Sau khi cập nhật integration lên version mới với logic ghi statistics mới, bạn cần **xóa statistics cũ** để tránh hiển thị sai dữ liệu.
+> **Từ v0.2.0 (EVNHCMC):** thường **không cần** xoá. Mỗi khi có chỉ số mới, integration tự ghi lại đúng 30 ngày gần nhất, nên các ngày sai trong khoảng đó sẽ tự được sửa. Chỉ xoá khi dữ liệu **cũ hơn 30 ngày** vẫn còn cột bất thường mà bạn muốn bỏ. Sau khi xoá, ở lần có chỉ số mới kế tiếp, integration sẽ ghi lại 30 ngày gần nhất, bắt đầu từ 0 (không còn cột vọt bằng cả chỉ số công tơ).
+
+Nếu cần xoá statistics cũ, làm theo một trong các cách sau.
 
 ## Cách 1: Xóa qua Developer Tools (Khuyến nghị)
 
@@ -32,7 +34,7 @@ DELETE FROM statistics_meta WHERE statistic_id = 'evn_power_insights:pe010000000
 ## Sau khi clear
 
 1. **Restart Home Assistant**
-2. Đợi integration cập nhật dữ liệu (khoảng 3 giờ hoặc restart coordinator)
+2. Đợi lần cập nhật có chỉ số mới (thường trong vòng 1 ngày): integration sẽ ghi lại 30 ngày gần nhất
 3. Kiểm tra Energy Dashboard xem dữ liệu đã hiển thị đúng chưa
 
 ## Kiểm tra

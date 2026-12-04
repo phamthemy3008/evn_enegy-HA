@@ -1,6 +1,8 @@
 {
   "name": "EVN Power Insights",
-  "country": ["VN"],
-  "homeassistant": "2022.7.0",
+  "country": [
+    "VN"
+  ],
+  "homeassistant": "2025.11.0",
   "render_readme": true
 }

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 EVN Power Insights is a Home Assistant custom integration (HACS-compatible) that polls Vietnamese electricity provider (EVN) cloud APIs and exposes energy consumption as HA sensors. It supports 5 regional EVN companies: EVNHANOI, EVNHCMC, EVNNPC, EVNCPC, and EVNSPC.
 
-There is no build system, test runner, or linter configured in this repository. Development and validation are done by deploying to a live Home Assistant instance.
+Automated tests use `pytest-homeassistant-custom-component` (`pip install -r requirements_test.txt && pytest`); CI (`.github/workflows/validate.yml`) runs pytest, hassfest and HACS validation. Behaviour against the real EVN APIs can only be validated on a live Home Assistant instance.
 
 ## Development Workflow
 
@@ -30,8 +30,8 @@ See `TEST_CHECKLIST.md` for a full manual QA checklist.
 
 | File | Role |
 |---|---|
-| `__init__.py` | Entry point: `async_setup_entry`, `async_unload_entry`, `async_reload_entry` |
-| `config_flow.py` | UI config flow: 3 steps — `customer_id` → `evn_info` → `fulfill_data` |
+| `__init__.py` | Entry point: creates `EVNDevice` + coordinator and runs the first refresh (so `ConfigEntryNotReady`/`ConfigEntryAuthFailed` work), cleans persisted tokens |
+| `config_flow.py` | UI config flow: 3 steps — `customer_id` → `evn_info` → `fulfill_data`; plus `reconfigure` and `reauth_confirm` |
 | `evn_power_insights.py` | `EVNAPI` class + all API logic, data parsing helpers |
 | `sensor.py` | `EVNDevice` (coordinator wrapper) and `EVNSensor` (HA entity) |
 | `types.py` | Dataclasses: `Area`, `EVN_NAME`, `EVNSensorEntityDescription`, `VIETNAM_EVN_AREA` list, `EVN_SENSORS` tuple |
@@ -48,7 +48,8 @@ Config flow (customer_id prefix)
         → EVNDevice.update()
             → EVNAPI.request_update() → area-specific fetch method
             → formatted_result() → normalises raw API response into {ID: {"value": ..., "info": ...}} dict
-            → _update_derived_energy() → computes delta + derived_total, writes external statistics
+            → _process_new_reading() → when the reading changed, writes external statistics
+                (daily series for EVNHCMC, legacy anchors for other areas)
     → EVNSensor.native_value → reads from EVNDevice._data via value_fn lambda
 ```
 
@@ -82,20 +83,26 @@ The customer ID prefix (2 letters after `P`) determines which EVN company handle
 
 ### Persistence and External Statistics
 
-`EVNDevice` uses HA's `Store` helper to persist energy state across restarts (stored under `{DOMAIN}.{entry_id}.energy_state`). On each successful update, `_update_derived_energy()` accumulates a monotonically increasing `derived_total` and calls `_write_backdated_statistics()` which writes two `StatisticData` entries to HA's recorder:
-- End of previous day (23:59:59) with `sum=econ_total_old`
-- Start of measurement date (00:00) with `sum=econ_total_new`
+`EVNDevice` persists `last_total` / `stats_version` with HA's `Store` (`{DOMAIN}.{entry_id}.energy_state`) so statistics are only rewritten when the meter reading changes (or once after `STATS_VERSION` is bumped).
 
-This gives the Energy Dashboard a correct daily delta. The `statistic_id` format is `evn_power_insights:<customer_id_lower>_energy_backdate`.
+The Energy Dashboard source is the external statistic `evn_power_insights:<customer_id_lower>_energy_backdate`. Each row has `start` = local midnight of a consumption day and `sum` = cumulative kWh at the end of that day.
+
+- **EVNHCMC (daily series):** `request_update_evnhcmc()` fetches at least `HCMC_HISTORY_DAYS` of readings and returns `daily_series = [(thoidiemdo - 1 day, tong_p_giao), ...]`. Verified against a real response: the reading at `thoidiemdo` X is taken at 00:00 of X (`Tong[X] == reading[X+1] - reading[X]`). `_write_series_statistics()` rewrites the whole window each time (idempotent, back-fills gaps).
+- **`sum` offset:** HA counts the full `sum` of the first-ever row as consumption, so a new statistic starts at 0 (`baseline = first reading`). An existing statistic is continued: the offset is derived from its newest row, so pre-0.2.0 absolute values keep offset 0.
+- **Other areas (legacy):** `_write_legacy_statistics()` writes anchor rows (billing start, previous day, `to_date`) with absolute readings.
 
 ## Key Conventions
 
 **Version must be updated in two places** when bumping: `manifest.json` and `const.py` (`CONF_DEVICE_SW_VERSION`).
 
+**Sensors:** only `energy_total` is exposed (`EVN_SENSORS`). `energy_total_derived` / `energy_delta` were removed in v0.2.0 (`REMOVED_SENSOR_KEYS`; their registry entries are deleted on setup). Most of `formatted_result()` (cost, payment, loadshedding) currently feeds no sensor.
+
+**Re-authentication:** `EVNDevice.update()` raises `ConfigEntryAuthFailed` on rejected credentials during first setup or after `AUTH_FAILURE_THRESHOLD` consecutive failures; other failures raise `UpdateFailed`.
+
 **Sensor IDs** (`ID_*` in `const.py`) are used as dict keys throughout the data pipeline. Adding a new sensor requires: a new `ID_*` constant, a new `EVNSensorEntityDescription` entry in `EVN_SENSORS` (types.py), and corresponding population in `formatted_result()`.
 
-**Area config dict** is mutable — login methods store tokens/sessions directly into `self._evn_area` (e.g. `self._evn_area["access_token"] = ...`). This dict originates from `dataclasses.asdict(Area(...))` during config flow.
+**Area config dict** is mutable — login methods store tokens/sessions directly into `self._evn_area` (e.g. `self._evn_area["access_token"] = ...`). This dict originates from `dataclasses.asdict(Area(...))` during config flow. Always deep-copy `entry.data` before handing it to `EVNAPI`, and persist only `clean_area(area)`.
 
 **Electricity cost calculation** (`calc_ecost()` in `evn_power_insights.py`) uses Vietnam's tiered pricing defined in `VIETNAM_ECOST_STAGES` (const.py) with VAT from `VIETNAM_ECOST_VAT`. Update these constants when EVN changes pricing.
 
-**EVNCPC** does not use date-range queries; it fetches the current meter reading directly and does not populate `from_date`/`to_date` from the API — `formatted_result()` synthesises those from `datetime.now()`.
+**EVNCPC** does not use date-range queries; it fetches the current meter reading directly and does not populate `from_date`/`to_date` from the API — `formatted_result()` synthesises those from `dt_util.now()`.
