@@ -5,8 +5,8 @@ Sau khi cập nhật integration lên version mới với logic ghi statistics m
 ## Cách 1: Xóa qua Developer Tools (Khuyến nghị)
 
 1. Vào `Settings` → `Developer Tools` → `Statistics`
-2. Tìm statistic có tên: `evn_power_insights:pe15000350389_energy_backdate`
-   - Hoặc tìm bằng tên hiển thị: `EVN Power Insights: PE15000350389 EVN Energy (theo thoi diem do)`
+2. Tìm statistic có tên: `evn_power_insights:pe01000000000_energy_backdate`
+   - Hoặc tìm bằng tên hiển thị: `EVN Power Insights: PE01000000000 EVN Energy (theo thoi diem do)`
 3. Bấm vào statistic đó
 4. Bấm nút **"Clear statistics"** hoặc **"Remove"**
 5. Xác nhận xóa
@@ -14,7 +14,7 @@ Sau khi cập nhật integration lên version mới với logic ghi statistics m
 ## Cách 2: Xóa qua Energy Dashboard
 
 1. Vào `Settings` → `Energy`
-2. Tìm nguồn: `EVN Power Insights: PE15000350389 EVN Energy (theo thoi diem do)`
+2. Tìm nguồn: `EVN Power Insights: PE01000000000 EVN Energy (theo thoi diem do)`
 3. Bấm **"Remove"** để xóa nguồn khỏi Energy Dashboard
 4. Sau khi clear statistics (Cách 1), thêm lại nguồn vào Energy Dashboard
 
@@ -23,11 +23,11 @@ Sau khi cập nhật integration lên version mới với logic ghi statistics m
 Nếu bạn có quyền truy cập database Home Assistant:
 
 ```sql
-DELETE FROM statistics WHERE statistic_id = 'evn_power_insights:pe15000350389_energy_backdate';
-DELETE FROM statistics_meta WHERE statistic_id = 'evn_power_insights:pe15000350389_energy_backdate';
+DELETE FROM statistics WHERE statistic_id = 'evn_power_insights:pe01000000000_energy_backdate';
+DELETE FROM statistics_meta WHERE statistic_id = 'evn_power_insights:pe01000000000_energy_backdate';
 ```
 
-**Lưu ý:** Thay `pe15000350389` bằng customer_id của bạn (chữ thường).
+**Lưu ý:** Thay `pe01000000000` bằng customer_id của bạn (chữ thường).
 
 ## Sau khi clear
 
