@@ -37,5 +37,7 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Brand icons ship inside the integration (HA 2026.3+), not in home-assistant/brands
-          ignore: brands
+          # brands: icons ship inside the integration (HA 2026.3+), not in home-assistant/brands
+          # description, topics: GitHub repository settings, only required for the HACS
+          # default store; remove from this list once they are set on the repository.
+          ignore: brands description topics
