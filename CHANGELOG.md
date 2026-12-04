@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.1.5
+- Sửa lỗi mất dữ liệu khi EVN lỗi tạm thời: update thất bại giờ raise `UpdateFailed` (trước đây bị coi là thành công và phải chờ 24 giờ).
+- Chuyển khởi tạo coordinator sang `__init__.py` để HA tự retry setup khi lần cập nhật đầu tiên lỗi (trước đây platform sensor bị bỏ qua, không có entity nào cho đến khi restart).
+- Giữ dữ liệu cũ khi một lần cập nhật thất bại.
+- Đổi chu kỳ polling từ 24 giờ xuống 2 giờ (không ghi statistics nếu dữ liệu không đổi).
+- Thêm timeout 60 giây cho mỗi request tới EVN.
+- EVNHCMC: đọc cookie `evn_session` từ mọi header `Set-Cookie`; không còn ghi session vào log; lỗi API thanh toán không còn làm hỏng lần lấy dữ liệu điện năng; xử lý danh sách chỉ số rỗng.
+- Bỏ `raise ConfigEntryNotReady` trong lúc update (EVNHCMC, EVNHANOI).
+- Dùng múi giờ cấu hình của Home Assistant thay vì múi giờ của container.
+
 ## v0.1.3
 - Sửa lỗi statistics: bỏ `await` khỏi `async_add_external_statistics` (không còn là coroutine trong HA 2026.x).
 - Thêm `unit_class="energy"` vào `StatisticMetaData` để tránh deprecation warning HA 2026.11.

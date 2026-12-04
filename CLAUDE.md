@@ -44,7 +44,7 @@ See `TEST_CHECKLIST.md` for a full manual QA checklist.
 Config flow (customer_id prefix)
     → get_evn_info_sync() → matches Area from VIETNAM_EVN_AREA
     → EVNAPI.login() → area-specific login method
-    → DataUpdateCoordinator (polls every 24 hours)
+    → DataUpdateCoordinator (polls every 2 hours)
         → EVNDevice.update()
             → EVNAPI.request_update() → area-specific fetch method
             → formatted_result() → normalises raw API response into {ID: {"value": ..., "info": ...}} dict

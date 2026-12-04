@@ -1,6 +1,6 @@
 # EVN Power Insights cho Home Assistant
 
-[Tiếng Việt](README.md) | [English](README_EN.md)
+[Tiếng Việt](README.md) | [English](README_en.md)
 
 Tích hợp này lấy dữ liệu điện năng tiêu thụ từ các cổng EVN theo khu vực và hiển thị trên Home Assistant thông qua các sensor. Hỗ trợ cài đặt qua UI, tự động nhận diện tổng công ty EVN dựa trên mã khách hàng.
 
@@ -46,7 +46,7 @@ Thêm vào Energy Dashboard:
 2. Chọn entity `EVN Energy (theo thoi diem do)` (kWh).
 
 ## Giới hạn
-- Dữ liệu cập nhật theo chu kỳ (mặc định 24 giờ), không tức thì.
+- Dữ liệu được kiểm tra mỗi 2 giờ (EVN thường chỉ cập nhật chỉ số 1 lần/ngày), không tức thì.
 - Ngày hiển thị trong Energy được ghi theo thời điểm đo công tơ nếu có.
 
 ## Hỗ trợ
